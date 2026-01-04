@@ -15,7 +15,7 @@ st.set_page_config(page_title="Solar Power Predictor", layout="wide")
 # ==========================================
 # DATASET UNIT FIX
 # ==========================================
-UNIT_CONVERSION_FACTOR = 1000  # Dataset values are in Watts → convert to kW
+UNIT_CONVERSION_FACTOR = 1000  # Watts → kW
 
 # ==========================================
 # DATABASE
@@ -90,18 +90,18 @@ def load_model():
 bundle = load_model()
 
 # ==========================================
-# APPLIANCES
+# APPLIANCES (NO FIXED HOURS)
 # ==========================================
 APPLIANCES = [
-    ("LED Bulb (5W)", 0.005, 5),
-    ("Ceiling Fan", 0.075, 8),
-    ("TV", 0.10, 3),
-    ("Laptop", 0.065, 4),
-    ("Refrigerator (avg)", 0.15, 10),
-    ("Washing Machine", 0.50, 1),
-    ("Water Pump", 0.75, 1),
-    ("Window AC", 1.0, 2),
-    ("Split AC", 1.5, 2),
+    ("LED Bulb (5W)", 0.005),
+    ("Ceiling Fan", 0.075),
+    ("TV", 0.10),
+    ("Laptop", 0.065),
+    ("Refrigerator (avg)", 0.15),
+    ("Washing Machine", 0.50),
+    ("Water Pump", 0.75),
+    ("Window AC", 1.0),
+    ("Split AC", 1.5),
 ]
 
 # ==========================================
@@ -114,7 +114,7 @@ SUNLIGHT_MAP = {
 }
 
 # ==========================================
-# SESSION STATE INIT
+# SESSION STATE
 # ==========================================
 init_db()
 
@@ -132,23 +132,17 @@ if "raw_pred" not in st.session_state:
 # ==========================================
 nav = st.columns(6)
 with nav[0]:
-    if st.button("🏠 Home"):
-        st.session_state.page = "Home"
+    if st.button("🏠 Home"): st.session_state.page = "Home"
 with nav[1]:
-    if st.session_state.logged_in and st.button("⚡ Predict"):
-        st.session_state.page = "Predict"
+    if st.session_state.logged_in and st.button("⚡ Predict"): st.session_state.page = "Predict"
 with nav[2]:
-    if st.session_state.logged_in and st.button("📊 Dashboard"):
-        st.session_state.page = "Dashboard"
+    if st.session_state.logged_in and st.button("📊 Dashboard"): st.session_state.page = "Dashboard"
 with nav[3]:
-    if st.button("ℹ️ About Us"):
-        st.session_state.page = "About Us"
+    if st.button("ℹ️ About Us"): st.session_state.page = "About Us"
 with nav[4]:
-    if not st.session_state.logged_in and st.button("🔐 Login / Signup"):
-        st.session_state.page = "Login / Signup"
+    if not st.session_state.logged_in and st.button("🔐 Login / Signup"): st.session_state.page = "Login / Signup"
 with nav[5]:
-    if st.session_state.logged_in and st.button("🚪 Logout"):
-        st.session_state.page = "Logout"
+    if st.session_state.logged_in and st.button("🚪 Logout"): st.session_state.page = "Logout"
 
 st.markdown("---")
 page = st.session_state.page
@@ -159,8 +153,8 @@ page = st.session_state.page
 if page == "Home":
     st.title("🌞 Solar Power Predictor")
     st.write(
-        "This application predicts solar power using machine learning and "
-        "estimates appliance feasibility using weather-based sunlight profiles."
+        "This system predicts solar power and allows users to define appliance usage hours "
+        "for realistic energy feasibility analysis."
     )
 
 # ==========================================
@@ -189,7 +183,7 @@ elif page == "Login / Signup":
             if p1 != p2:
                 st.error("Passwords do not match")
             elif create_user(u, p1):
-                st.success("Account created successfully")
+                st.success("Account created")
             else:
                 st.error("Username already exists")
 
@@ -212,6 +206,7 @@ elif page == "Predict":
 
     st.title("⚡ Solar Power Prediction")
 
+    # ----- Model Prediction -----
     if bundle:
         st.subheader("Model Prediction")
         features = bundle.get("features", [])
@@ -227,9 +222,7 @@ elif page == "Predict":
     raw_pred = st.session_state.raw_pred
 
     if raw_pred is None:
-        raw_pred = st.number_input(
-            "Model Output (Dataset Scale)", 0.0, 5000.0, 500.0
-        )
+        raw_pred = st.number_input("Model Output (Dataset Scale)", 0.0, 5000.0, 500.0)
 
     pred_kw = raw_pred / UNIT_CONVERSION_FACTOR
 
@@ -241,12 +234,11 @@ elif page == "Predict":
         **Converted Power Output:** {pred_kw:.2f} kW
 
         **Why Conversion?**  
-        Dataset values are in watt-scale despite the column name.
-        Conversion ensures physical correctness for real-world energy usage.
+        Dataset values are in watt-scale; conversion ensures physical correctness.
         """
     )
 
-    # 🌤️ Weather condition
+    # ----- Weather -----
     st.markdown("### 🌤️ Weather Condition")
     condition = st.selectbox("Select Today's Weather", list(SUNLIGHT_MAP.keys()))
     sun_hours = SUNLIGHT_MAP[condition]
@@ -261,12 +253,20 @@ elif page == "Predict":
         f"**Usable Energy:** {usable_energy:.2f} kWh"
     )
 
-    # Appliances
-    st.markdown("### ⚙️ Select Appliances")
+    # ======================================
+    # USER-DEFINED APPLIANCE HOURS
+    # ======================================
+    st.markdown("### ⚙️ Select Appliances & Usage Hours")
 
     selected = []
-    for name, power, hours in APPLIANCES:
-        if st.checkbox(f"{name} ({power} kW × {hours}h)", key=name):
+
+    for name, power in APPLIANCES:
+        if st.checkbox(name, key=name):
+            hours = st.slider(
+                f"Usage hours for {name}",
+                0.5, 12.0, 1.0, 0.5,
+                key=f"{name}_hours"
+            )
             selected.append((name, power, hours))
 
     required_energy = sum(power * hours for _, power, hours in selected)
@@ -274,7 +274,7 @@ elif page == "Predict":
     st.markdown("### 🔍 Feasibility Result")
 
     if not selected:
-        st.info("Select appliances to check feasibility.")
+        st.info("Select appliances and usage hours.")
     else:
         if required_energy <= usable_energy:
             st.success("✅ Selected appliances can run.")
@@ -299,12 +299,12 @@ elif page == "Dashboard":
 elif page == "About Us":
     st.title("About Us")
     st.write(
-        "A final-year BCA project demonstrating solar power prediction, "
-        "unit-correct energy estimation, and realistic appliance feasibility."
+        "This project allows user-defined appliance usage hours to improve realism "
+        "in solar energy feasibility analysis."
     )
 
 # ==========================================
 # FOOTER
 # ==========================================
 st.markdown("---")
-st.caption("Final Year BCA Project – Solar Power Prediction (Stable & Guide-Safe)")
+st.caption("Final Year BCA Project – Solar Power Prediction (User-Defined Appliance Hours)")
